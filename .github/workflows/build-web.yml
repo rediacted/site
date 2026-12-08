@@ -1,0 +1,44 @@
+
+name: Build Sunbird Web ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download source
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+
+      - name: Fetch actual Sunbird web assets
+        run: |
+          nix shell github:NixOS/nixpkgs/nixos-unstable#nushell -c nu scripts/fetch.nu
+
+      - name: Install dependencies
+        run: nix develop --command pnpm install --frozen-lockfile
+
+      - name: Check project
+        run: nix develop --command pnpm check
+
+      - name: Build actual website
+        run: nix develop --command pnpm build
+
+      - name: Package website
+        run: |
+          cd dist
+          zip -qr ../sunbird-web.zip .
+
+      - name: Upload website ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunbird-Web-Download
+          path: sunbird-web.zip
+          if-no-files-found: error
