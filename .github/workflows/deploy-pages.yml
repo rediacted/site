@@ -1,0 +1,75 @@
+
+name: Build and Publish Sunbird
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+
+      - name: Fetch Sunbird assets
+        run: |
+          nix shell github:NixOS/nixpkgs/nixos-unstable#nushell -c nu scripts/fetch.nu
+
+      - name: Install dependencies
+        run: nix develop --command pnpm install --frozen-lockfile
+
+      - name: Check project
+        run: nix develop --command pnpm check
+
+      - name: Configure Astro for GitHub Pages
+        env:
+          REPOSITORY: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          REPO_NAME="${REPOSITORY#*/}"
+          if [ "$REPO_NAME" = "$OWNER.github.io" ]; then
+            BASE_PATH="/"
+          else
+            BASE_PATH="/$REPO_NAME"
+          fi
+          cat > astro.config.ts <<EOF
+          import { defineConfig } from 'astro/config';
+          export default defineConfig({
+            site: 'https://$OWNER.github.io',
+            base: '$BASE_PATH',
+            cacheDir: '.cache',
+            vite: { worker: { format: 'es' } },
+          });
+          EOF
+
+      - name: Build Sunbird
+        run: nix develop --command pnpm build
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload website internally
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./dist
+
+      - name: Publish website
+        id: deployment
+        uses: actions/deploy-pages@v4
